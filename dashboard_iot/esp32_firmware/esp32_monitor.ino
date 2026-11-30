@@ -35,16 +35,16 @@
 // 1. CONFIGURACIÓN DE TU RED WI-FI (MODO ESTACIÓN - CONECTAR A TU ROUTER)
 // ========================================================================
 // Escribe aquí el nombre exacto (SSID) y la contraseña de tu red Wi-Fi:
-const char *wifi_ssid     = "NOMBRE_DE_TU_WIFI";
-const char *wifi_password = "PASSWORD_DE_TU_WIFI";
+const char *wifi_ssid = "LAB11IOT";
+const char *wifi_password = "12345678";
 
 // Dirección IP local de la PC donde corre el servidor (iniciar_dashboard.bat):
-// (Tu IP actual detectada en esta PC es: 192.168.100.9)
-const char *server_ip     = "192.168.100.9";
-const int   server_port   = 8000;
+// (Tu IP actual detectada en la red LAB11IOT es: 10.85.89.240)
+const char *server_ip = "10.85.89.240";
+const int server_port = 8000;
 
 // Clave de seguridad de la API (sincronizada con el .env):
-const char *API_KEY       = "c45ae948e676f03d5c12044634f705de";
+const char *API_KEY = "c45ae948e676f03d5c12044634f705de";
 
 WebServer server(80);
 
@@ -168,16 +168,19 @@ void setup() {
   pinMode(PIN_LED_ALARM, OUTPUT);
   pinMode(PIN_BUZZER, OUTPUT);
 
-  // Estado inicial seguro: LED Verde encendido, LED Rojo apagado, Buzzer
-  // apagado
+  // Prueba fisica inicial de LEDs y Buzzer (enciende ambos por 1 segundo):
+  Serial.println("[*] Prueba de hardware: Encendiendo LED Verde y Rojo por 1s...");
+  digitalWrite(PIN_LED_NORMAL, HIGH);
+  digitalWrite(PIN_LED_ALARM, HIGH);
+  sonarAlarmaBuzzer(true);
+  delay(300);
+  sonarAlarmaBuzzer(false);
+  delay(700);
+
+  // Estado seguro por defecto: solo LED Verde encendido, LED Rojo apagado
   digitalWrite(PIN_LED_NORMAL, HIGH);
   digitalWrite(PIN_LED_ALARM, LOW);
-  sonarAlarmaBuzzer(false);
-
-  // Bip de prueba inicial del Buzzer para confirmar que suena físicamente
-  sonarAlarmaBuzzer(true);
-  delay(250);
-  sonarAlarmaBuzzer(false);
+  Serial.println("[OK] Estado Seguro listo: LED Verde encendido, LED Rojo apagado.");
 
   analogReadResolution(12);
   dht.begin();
@@ -205,7 +208,8 @@ void setup() {
     Serial.print(":");
     Serial.println(server_port);
   } else {
-    Serial.println("\n[!] No se pudo conectar al Wi-Fi. Verifica nombre y contraseña.");
+    Serial.println(
+        "\n[!] No se pudo conectar al Wi-Fi. Verifica nombre y contraseña.");
   }
 
   server.on("/", handleRoot);
@@ -250,7 +254,8 @@ void loop() {
     bool inferenciaRecibida = false;
     if (WiFi.status() == WL_CONNECTED) {
       HTTPClient http;
-      String serverUrl = "http://" + String(server_ip) + ":" + String(server_port) + "/api/predict";
+      String serverUrl = "http://" + String(server_ip) + ":" +
+                         String(server_port) + "/api/predict";
       http.begin(serverUrl);
       http.addHeader("Content-Type", "application/json");
       http.addHeader("X-API-Key", API_KEY);
@@ -290,7 +295,8 @@ void loop() {
           sonarAlarmaBuzzer(false);
         }
       } else {
-        Serial.printf("[HTTP] Error enviando a la PC (%s): %s\n", serverUrl.c_str(), http.errorToString(httpCode).c_str());
+        Serial.printf("[HTTP] Error enviando a la PC (%s): %s\n",
+                      serverUrl.c_str(), http.errorToString(httpCode).c_str());
       }
       http.end();
     }
