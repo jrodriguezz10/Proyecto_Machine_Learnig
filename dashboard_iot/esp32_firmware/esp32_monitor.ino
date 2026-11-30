@@ -146,8 +146,10 @@ void setup() {
   pinMode(PIN_LED_ALARM, OUTPUT);
   pinMode(PIN_BUZZER, OUTPUT);
 
-  // Encender LED Verde al arrancar
+  // Estado inicial seguro: LED Verde encendido, LED Rojo apagado, Buzzer apagado
   digitalWrite(PIN_LED_NORMAL, HIGH);
+  digitalWrite(PIN_LED_ALARM, LOW);
+  sonarAlarmaBuzzer(false);
 
   // Bip de prueba inicial del Buzzer para confirmar que suena físicamente
   sonarAlarmaBuzzer(true);
@@ -201,11 +203,13 @@ void loop() {
                   temp, hum, rawAire, factorHumo);
 
     // 4. Enviar a la PC por HTTP POST
+    bool inferenciaRecibida = false;
     if (WiFi.softAPgetStationNum() > 0) {
       HTTPClient http;
       http.begin("http://192.168.4.2:8000/api/predict");
       http.addHeader("Content-Type", "application/json");
       http.addHeader("X-API-Key", API_KEY);
+      http.setTimeout(800);
 
       String jsonPayload = "{";
       jsonPayload += "\"temperature\":" + String(temp, 2) + ",";
@@ -227,6 +231,7 @@ void loop() {
       int httpCode = http.POST(jsonPayload);
       if (httpCode > 0) {
         String response = http.getString();
+        inferenciaRecibida = true;
         if (response.indexOf("\"fire_alarm\":1") != -1 || response.indexOf("\"fire_alarm\": 1") != -1) {
           digitalWrite(PIN_LED_NORMAL, LOW);
           digitalWrite(PIN_LED_ALARM, HIGH);
@@ -238,6 +243,20 @@ void loop() {
         }
       }
       http.end();
+    }
+
+    // Si la PC aun no se conecta al Wi-Fi o el servidor no responde,
+    // mantener control local automatico segun el umbral calibrado (rawAire >= 1725):
+    if (!inferenciaRecibida) {
+      if (rawAire >= 1725) {
+        digitalWrite(PIN_LED_NORMAL, LOW);
+        digitalWrite(PIN_LED_ALARM, HIGH);
+        sonarAlarmaBuzzer(true);
+      } else {
+        digitalWrite(PIN_LED_NORMAL, HIGH);
+        digitalWrite(PIN_LED_ALARM, LOW);
+        sonarAlarmaBuzzer(false);
+      }
     }
   }
 }
