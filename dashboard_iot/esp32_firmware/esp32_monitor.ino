@@ -2,7 +2,7 @@
   ========================================================================
   PROYECTO: Monitor de Calidad del Aire & Alarma de Fuego (IoT + ML)
   CURSO   : Machine Learning - UPAO Ciclo 8
-  MODO    : ESP32 ACCESS POINT (Wi-Fi "ML")
+  MODO    : ESP32 MODO ESTACIÓN (Se conecta a tu red Wi-Fi)
   ========================================================================
 
   CONEXIONES FÍSICAS EN ESP32 (REVISAR CUIDADOSAMENTE):
@@ -31,11 +31,19 @@
 #include <WiFi.h>
 
 // ========================================================================
-// 1. CONFIGURACIÓN DEL WI-FI EMITIDO POR EL ESP32 (ACCESS POINT)
+// 1. CONFIGURACIÓN DE TU RED WI-FI (MODO ESTACIÓN - CONECTAR A TU ROUTER)
 // ========================================================================
-const char *ap_ssid     = "ML";
-const char *ap_password = "SmokeGuard2026";
-const char *API_KEY     = "c45ae948e676f03d5c12044634f705de";
+// Escribe aquí el nombre exacto (SSID) y la contraseña de tu red Wi-Fi:
+const char *wifi_ssid     = "LAB11IOT";
+const char *wifi_password = "12345678";
+
+// Dirección IP local de la PC donde corre el servidor (iniciar_dashboard.bat):
+// (IP actual detectada en tu PC: 10.85.89.240)
+const char *server_ip     = "10.85.89.240";
+const int   server_port   = 8000;
+
+// Clave de seguridad de la API (sincronizada con el .env):
+const char *API_KEY       = "c45ae948e676f03d5c12044634f705de";
 
 WebServer server(80);
 
@@ -90,7 +98,7 @@ void aplicarActuadores(int alarma) {
 }
 
 // ========================================================================
-// 3. RUTAS WEB EN EL ESP32 (192.168.4.1)
+// 3. RUTAS WEB EN EL ESP32
 // ========================================================================
 void handleRoot() {
   String html = "<!DOCTYPE html><html><head><meta charset='UTF-8'><title>ESP32 ML Sensor</title>";
@@ -108,7 +116,7 @@ void handleRoot() {
                      : "<span style='color:#059669;font-weight:bold;'>AIRE NORMAL</span>") +
           "</p>";
   html += "</div>";
-  html += "<p>Abre el Dashboard en tu PC en: <strong>http://localhost:8000</strong></p>";
+  html += "<p>Dashboard en PC: <strong>http://" + String(server_ip) + ":" + String(server_port) + "</strong></p>";
   html += "</body></html>";
   server.send(200, "text/html", html);
 }
@@ -128,7 +136,7 @@ void handleSensors() {
   json += "\"nc1_0\":" + String(0.02 + (factorHumo * 4.0), 3) + ",";
   json += "\"nc2_5\":" + String(0.005 + (factorHumo * 0.1), 3) + ",";
   json += "\"raw_aire\":" + String(rawAire) + ",";
-  json += "\"device_id\":\"ESP32_AP_ML\"";
+  json += "\"device_id\":\"ESP32_WIFI_ML\"";
   json += "}";
   server.send(200, "application/json", json);
 }
@@ -153,8 +161,7 @@ void setup() {
   delay(1000);
 
   Serial.println("\n========================================================");
-  Serial.println("   ESP32 INICIANDO MODO ACCESS POINT");
-  Serial.println("   Wi-Fi: ML | Clave: SmokeGuard2026 | IP: 192.168.4.1");
+  Serial.println("   ESP32 INICIANDO MODO ESTACIÓN (CONEXIÓN A RED WI-FI)");
   Serial.println("========================================================");
 
   pinMode(PIN_LED_NORMAL, OUTPUT);
@@ -184,15 +191,32 @@ void setup() {
   analogReadResolution(12);
   dht.begin();
 
-  // Iniciar Access Point propio del ESP32
-  WiFi.mode(WIFI_AP);
-  WiFi.softAP(ap_ssid, ap_password);
+  // Conectar a la red Wi-Fi configurada
+  WiFi.mode(WIFI_STA);
+  WiFi.setAutoReconnect(true);
+  WiFi.begin(wifi_ssid, wifi_password);
 
-  Serial.println("\n[OK] Red Wi-Fi 'ML' activa!");
-  Serial.print("[*] Conectate desde tu PC al Wi-Fi 'ML' con clave: ");
-  Serial.println(ap_password);
-  Serial.print("[*] IP del ESP32: ");
-  Serial.println(WiFi.softAPIP());
+  Serial.print("\n[*] Conectando a la red Wi-Fi: ");
+  Serial.println(wifi_ssid);
+
+  int intentos = 0;
+  while (WiFi.status() != WL_CONNECTED && intentos < 30) {
+    delay(500);
+    Serial.print(".");
+    intentos++;
+  }
+
+  if (WiFi.status() == WL_CONNECTED) {
+    Serial.println("\n[OK] Conectado exitosamente a la red Wi-Fi!");
+    Serial.print("[*] IP asignada al ESP32: ");
+    Serial.println(WiFi.localIP());
+    Serial.print("[*] Servidor destino: http://");
+    Serial.print(server_ip);
+    Serial.print(":");
+    Serial.println(server_port);
+  } else {
+    Serial.println("\n[!] No se pudo conectar al Wi-Fi. Revisa wifi_ssid y wifi_password.");
+  }
 
   server.on("/", handleRoot);
   server.on("/api/sensors", handleSensors);
@@ -232,16 +256,17 @@ void loop() {
     pm10 = 0.04 + (factorHumo * 3.8);
     eco2 = 400.0 + (factorHumo * 450.0);
 
-    Serial.printf("[SENSOR] Temp: %.1f C | Hum: %.1f %% | Aire AOUT: %d | Clientes WiFi: %d\n",
-                  temp, hum, rawAire, WiFi.softAPgetStationNum());
+    Serial.printf("[SENSOR] Temp: %.1f C | Hum: %.1f %% | Aire AOUT: %d | FactorHumo: %.2f\n",
+                  temp, hum, rawAire, factorHumo);
 
-    // 4. Si la PC está conectada al Wi-Fi 'ML', enviar por HTTP POST a 192.168.4.2:8000
-    if (WiFi.softAPgetStationNum() > 0) {
+    // 4. Enviar a la PC por HTTP POST
+    if (WiFi.status() == WL_CONNECTED) {
       HTTPClient http;
-      http.begin("http://192.168.4.2:8000/api/predict");
+      String serverUrl = "http://" + String(server_ip) + ":" + String(server_port) + "/api/predict";
+      http.begin(serverUrl);
       http.addHeader("Content-Type", "application/json");
       http.addHeader("X-API-Key", API_KEY);
-      http.setTimeout(500);
+      http.setTimeout(1000);
 
       String jsonPayload = "{";
       jsonPayload += "\"temperature\":" + String(temp, 2) + ",";
@@ -257,21 +282,27 @@ void loop() {
       jsonPayload += "\"nc1_0\":" + String(0.02 + (factorHumo * 4.0), 3) + ",";
       jsonPayload += "\"nc2_5\":" + String(0.005 + (factorHumo * 0.1), 3) + ",";
       jsonPayload += "\"raw_aire\":" + String(rawAire) + ",";
-      jsonPayload += "\"device_id\":\"ESP32_AP_ML\"";
+      jsonPayload += "\"device_id\":\"ESP32_WIFI_ML\"";
       jsonPayload += "}";
 
       int httpCode = http.POST(jsonPayload);
       if (httpCode > 0) {
         String response = http.getString();
         ultimaOrdenServidor = millis();
+        Serial.printf("[HTTP %d] Inferencia recibida del servidor.\n", httpCode);
         if (response.indexOf("\"fire_alarm\":1") != -1 ||
             response.indexOf("\"fire_alarm\": 1") != -1) {
           aplicarActuadores(1);
         } else {
           aplicarActuadores(0);
         }
+      } else {
+        Serial.printf("[HTTP] Error enviando a %s: %s\n",
+                      serverUrl.c_str(), http.errorToString(httpCode).c_str());
       }
       http.end();
+    } else {
+      Serial.println("[WIFI] Esperando reconexion a la red Wi-Fi...");
     }
 
     // 5. Respaldo local automático si pasaron >3s sin orden del servidor PC:
